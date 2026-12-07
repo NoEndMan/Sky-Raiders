@@ -10,7 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 public enum SkyRidersSpawningTypes {
     /** A Biplane with a pillager pilot. */
     BIPLANE("pillager_on_biplane", true, "biplane"),
-    /** A Gyrodyne with a pillager pilot and a pillager gunner. */
+    /** A Gyrodyne with a pillager pilot and a pillager riding partner. */
     GYRODYNE("pillager_on_gyrodyne", false, "gyrodyne"),
     /** A Bamboo Hopper armed with a rotary cannon and a bomb bay, with a pillager pilot. */
     BAMBOO_HOPPER("pillager_on_bamboohopper", true, "bamboo_hopper");

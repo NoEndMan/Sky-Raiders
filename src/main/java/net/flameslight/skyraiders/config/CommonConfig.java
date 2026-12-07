@@ -37,7 +37,7 @@ public class CommonConfig {
     /** Biplane: added to the follow range of an illager riding it. */
     public static final ForgeConfigSpec.DoubleValue BIPLANE_PILOTS_FOLLOW_RANGE_BONUS;
 
-    /** Gyrodyne: chance that a naturally spawned, patrol or raid pillager arrives as the gunner of a Gyrodyne. */
+    /** Gyrodyne: chance that a natural, patrol or raid pillager arrives as the riding partner of a Gyrodyne. */
     public static final ForgeConfigSpec.DoubleValue GYRODYNE_REPLACE_CHANCE;
     /** Gyrodyne: the cannon only fires at targets closer than this. */
     public static final ForgeConfigSpec.DoubleValue GYRODYNE_CANNON_OPEN_FIRE_RANGE;
@@ -95,8 +95,9 @@ public class CommonConfig {
                         "illagers flying any other helicopter like vehicles. Loot table: skyraiders:sky_riders/gyrodyne")
                 .push("Gyrodyne Sky Raider Settings");
         GYRODYNE_REPLACE_CHANCE = builder
-                .comment("Chance that a naturally spawned pillager that can see the sky above its spawn position",
-                        "spawn as a Gyrodyne sky raider. Only vanilla, non-captain pillagers are replaced.",
+                .comment("Chance that a pillager spawning naturally, with a patrol or with a raid wave, spawn instead as",
+                        "the riding partner of a Gyrodyne sky raider, flown by a new pillager pilot. Only vanilla pillagers",
+                        "that are not a patrol/raid captain, and not under some terrain, could be replaced by the mod.",
                         "Default value: 0.1.")
                 .defineInRange("gyrodyneReplaceChance", 0.1, 0.0, 1.0);
         GYRODYNE_CANNON_OPEN_FIRE_RANGE = builder

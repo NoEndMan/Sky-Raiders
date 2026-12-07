@@ -20,7 +20,7 @@ public final class ModEntityTypesRegistry {
 
     /** Spawns a Biplane with a pillager pilot. */
     public static final RegistryObject<EntityType<SkyRiderSpawner>> PILLAGER_ON_BIPLANE = register(SkyRidersSpawningTypes.BIPLANE);
-    /** Spawns a Gyrodyne with a pillager pilot and a pillager gunner. */
+    /** Spawns a Gyrodyne with a pillager pilot and a pillager riding partner. */
     public static final RegistryObject<EntityType<SkyRiderSpawner>> PILLAGER_ON_GYRODYNE = register(SkyRidersSpawningTypes.GYRODYNE);
     /** Spawns a Bamboo Hopper, armed with a rotary cannon and a bomb bay, with a pillager pilot. */
     public static final RegistryObject<EntityType<SkyRiderSpawner>> PILLAGER_ON_BAMBOOHOPPER =

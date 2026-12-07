@@ -14,14 +14,20 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import javax.annotation.Nullable;
 
 /**
- * Spawns Gyrodyne Sky Riders by replacement: some natural, patrol and raid pillagers arrive as the riding partner of a
- * Gyrodyne instead. The Gyrodyne spawns one tick later, outside the join event.
+ * Spawns Gyrodyne Sky Riders by replacement: by chance (gyrodyneReplaceChance), a natural, patrol or raid pillager
+ * arrives instead as the riding partner of a Gyrodyne, flown by a new pillager pilot. Its join is cancelled, and the
+ * Gyrodyne with both pillagers spawns one tick later at its position and heading, outside the join event. A raid
+ * pillager keeps its raid and wave, and the new pilot joins them too.
  */
 public final class SkyRaidersGyrodyneSpawnHandler {
 
     /**
-     * By chance, makes a joining vanilla pillager the riding partner of a Gyrodyne.
+     * By chance, makes a joining vanilla pillager the riding partner of a Gyrodyne (isReplacedWithGyrodyneSkyRaider).
+     * Its join is cancelled, and the Gyrodyne group is spawned on the next tick.
      *
+     * @param event  the join event, cancelled when the pillager is replaced
+     * @param level  the level
+     * @param raider the joining raider. Only pillagers can be replaced.
      */
     public static void onRaiderJoin(EntityJoinLevelEvent event, ServerLevel level, Raider raider) {
         if (!(raider instanceof Pillager pillager))
@@ -39,10 +45,10 @@ public final class SkyRaidersGyrodyneSpawnHandler {
     }
 
     /**
-     * Tells whether a joining pillager arrives as the gunner of a Gyrodyne instead. It must be a vanilla pillager on
-     * foot, not persistent (crew members are), not a patrol or raid captain, and spawned naturally, by a patrol or by
-     * a raid. Then the configured
-     * chance is rolled, and it must see the sky one block above its spawn position. The cheapest checks run first.
+     * Tells whether a joining pillager arrives as the riding partner of a Gyrodyne instead. It must be a vanilla
+     * pillager on foot, not persistent (Sky Rider crew members are), not a patrol or raid captain, and spawned
+     * naturally, by a patrol or by a raid. Then the configured chance is rolled, and it must see the sky one block
+     * above its spawn position. The cheapest checks run first.
      *
      * @param level    the level
      * @param pillager the joining pillager
