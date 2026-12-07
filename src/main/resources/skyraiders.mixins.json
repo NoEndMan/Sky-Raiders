@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.flameslight.skyraiders.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "skyraiders.refmap.json",
+  "mixins": [
+    "MobMixin",
+    "immersiveaircraft.BombDropVelocityMixin",
+    "immersiveaircraft.BulletWeaponAmmoMixin",
+    "immersiveaircraft.EngineVehicleFuelMixin",
+    "immersiveaircraft.ImmersivePillagersControllerMixin",
+    "immersiveaircraft.NearestAttackableTargetGoalMixin",
+    "immersiveaircraft.VehicleEntityPilotMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
