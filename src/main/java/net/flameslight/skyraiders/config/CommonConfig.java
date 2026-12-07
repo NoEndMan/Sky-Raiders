@@ -110,8 +110,8 @@ public class CommonConfig {
                 .defineInRange("followRangeBonus", 16.0, 0.0, 256.0);
         builder.pop();
 
-        builder.comment("pillager_on_biplane. Its options also apply to illagers flying any other plane like vehicle,",
-                        "expect to Bamboo Hopper plane, which use its own settings.",
+        builder.comment("pillager_on_biplane sky raider settings. Its options also apply to illagers flying any other",
+                        "plane like vehicle, expect for Bamboo Hopper sky raider, which use its own settings.",
                         "Loot table: skyraiders:sky_riders/biplane")
                 .push("Biplane Sky Raider Settings");
         RAID_PLANES_MIN = builder
@@ -146,8 +146,7 @@ public class CommonConfig {
                 .defineInRange("followRangeBonus", 64.0, 0.0, 256.0);
         builder.pop();
 
-        builder.comment("pillager_on_bamboohopper, a Bamboo Hopper with a rotary cannon and a bomb bay. Raids get them",
-                        "besides the Biplanes, more at a higher Bad Omen level. Its bomb options are in Bomb Relay Settings.",
+        builder.comment("pillager_on_bamboohopper sky raider settings.",
                         "Loot table: skyraiders:sky_riders/bamboo_hopper")
                 .push("Bamboo Hopper Sky Raider settings");
         RAID_BAMBOO_HOPPERS_MIN = builder
