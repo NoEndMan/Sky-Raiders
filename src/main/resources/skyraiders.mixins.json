@@ -11,6 +11,8 @@
     "immersiveaircraft.EngineVehicleFuelMixin",
     "immersiveaircraft.ImmersivePillagersControllerMixin",
     "immersiveaircraft.NearestAttackableTargetGoalMixin",
+    "immersiveaircraft.RotaryCannonAimMixin",
+    "immersiveaircraft.RotationalManagerAccessor",
     "immersiveaircraft.VehicleEntityPilotMixin"
   ],
   "injectors": {

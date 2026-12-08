@@ -5,6 +5,10 @@ import net.flameslight.skyraiders.ImmersiveAircraftAccessor;
 import net.flameslight.skyraiders.mobs.ai.IllagerPilotAI;
 import net.flameslight.skyraiders.types.PilotState;
 import net.flameslight.skyraiders.types.PilotStateHolder;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.AbstractIllager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -13,11 +17,16 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Runs the illager pilot controller from Immersive Aircraft's per-tick pilot input step, and keeps the controller
- * state on the vehicle.
+ * Runs the sky raider pilot AI every tick, keeps the pilot's state on the vehicle, and sends clients the target the
+ * rotary cannons turn toward.
  */
 @Mixin(value = VehicleEntity.class, remap = false)
 public abstract class VehicleEntityPilotMixin implements PilotStateHolder {
+
+    /* Created in VehicleEntity itself, before any vehicle type adds its own synced values. */
+    @Unique
+    private static final EntityDataAccessor<Integer> SKYRAIDERS_CANNON_TARGET =
+            SynchedEntityData.defineId(VehicleEntity.class, EntityDataSerializers.INT);
 
     @Unique
     private PilotState skyraiders$pilotState;
@@ -35,17 +44,57 @@ public abstract class VehicleEntityPilotMixin implements PilotStateHolder {
     }
 
     /**
-     * Flies the vehicle on the server when this mod flies it (ImmersiveAircraftAccessor.isFlownByThisMod). Runs at
-     * TAIL, because tickPilot ends by setting every input to 0 when no local player pilots the vehicle.
+     * Returns the id of the target the rotary cannons turn toward.
+     *
+     * @return the target's id, or NO_CANNON_TARGET
+     */
+    @Override
+    public int skyraiders$cannonTarget() {
+        return ((Entity) (Object) this).getEntityData().get(SKYRAIDERS_CANNON_TARGET);
+    }
+
+    /**
+     * Sets the id of the target the rotary cannons turn toward. Writes it only when it changes, so the same target is
+     * not sent again.
+     *
+     * @param id the target's id, or NO_CANNON_TARGET
+     */
+    @Override
+    public void skyraiders$setCannonTarget(int id) {
+        SynchedEntityData data = ((Entity) (Object) this).getEntityData();
+
+        if (data.get(SKYRAIDERS_CANNON_TARGET) != id)
+            data.set(SKYRAIDERS_CANNON_TARGET, id);
+    }
+
+    /**
+     * Adds the cannon target to the vehicle's synced values, with no target at first.
+     *
+     * @param ci the callback info
+     */
+    @Inject(method = "defineSynchedData", at = @At("TAIL"), remap = true)
+    private void skyraiders$defineCannonTarget(CallbackInfo ci) {
+        ((Entity) (Object) this).getEntityData().define(SKYRAIDERS_CANNON_TARGET, NO_CANNON_TARGET);
+    }
+
+    /**
+     * Runs the sky raider pilot AI on the server while a sky raider flies the vehicle. When a sky raider stops flying
+     * it, clears the cannon target. Runs at the end of tickPilot, because tickPilot resets the controls when no
+     * player flies the vehicle.
      *
      * @param ci the callback info
      */
     @Inject(method = "tickPilot", at = @At("TAIL"))
     private void skyraiders$tickIllagerPilot(CallbackInfo ci) {
         VehicleEntity self = (VehicleEntity) (Object) this;
-        if (!self.level().isClientSide
-                && self.getControllingPassenger() instanceof AbstractIllager pilot
+
+        if (self.level().isClientSide)
+            return;
+
+        if (self.getControllingPassenger() instanceof AbstractIllager pilot
                 && ImmersiveAircraftAccessor.isFlownByThisMod(self, pilot))
             IllagerPilotAI.tick(self, pilot);
+        else if (this.skyraiders$pilotState != null)
+            skyraiders$setCannonTarget(NO_CANNON_TARGET);
     }
 }

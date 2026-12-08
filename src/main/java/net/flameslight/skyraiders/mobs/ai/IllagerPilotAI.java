@@ -48,7 +48,6 @@ public final class IllagerPilotAI {
     /* Ticks between two volleys of one bomb attack. */
     private static final int BOMB_VOLLEY_INTERVAL = 5;
 
-    private static final Vector4f BAMBOO_HOPPER_CANNON_MUZZLE_OFFSET_POSITION = new Vector4f(0f, 0.825f, -0.375f, 1f);
     /* Plane terrain check. */
     private static final int TERRAIN_CHECK_INTERVAL = 10;
     /* Blocks between two ground height reads ahead of the plane. */
@@ -148,10 +147,7 @@ public final class IllagerPilotAI {
         if (!(vehicle instanceof InventoryVehicleEntity armed))
             return;
 
-        if (state.fireCooldown > 0)
-            state.fireCooldown--;
-        else if (target != null)
-            tickCannon(armed, pilot, target, state);
+        tickCannon(armed, pilot, target, state);
 
         if (state.bombVolleysLeft > 0) {
             if (--state.bombVolleyDelay <= 0)
@@ -675,29 +671,38 @@ public final class IllagerPilotAI {
     }
 
     /**
-     * Returns where a weapon's shots start in the world, worked out the same way BulletWeapon.fire does it.
+     * Turns the rotary cannons toward the pilot's target, and fires them in bursts when the target is in cannon range
+     * and in sight.
+     * Each cannon aims from its own barrel, and the aim makes up for the vehicle's speed, which every bullet also
+     * gets. Ammo is not used (BulletWeaponAmmoMixin).
      *
-     * @param weapon       the weapon
-     * @param transform    the vehicle transform of this tick
-     * @param muzzleOffset the weapon's muzzle position relative to its mount
-     * @return the muzzle position in the world
-     */
-    private static Vector4f muzzlePosition(Weapon weapon, Matrix4f transform, Vector4f muzzleOffset) {
-        return new Vector4f(muzzleOffset).mul(weapon.getMount().transform()).mul(transform);
-    }
-
-    /**
-     * Fires the vehicle's rotary cannons at the target in bursts, when the target is in sight and within the
-     * cannonOpenFireRange of the vehicle's variation. Each cannon aims from its own barrel, and the aim makes up for
-     * the vehicle's speed, which every bullet inherits. Ammo is not used (BulletWeaponAmmoMixin).
-     *
-     * @param vehicle the armed vehicle
+     * @param vehicle the vehicle
      * @param pilot   its pilot
-     * @param target  the pilot's alive target
-     * @param state   the controller state
+     * @param target  the pilot's alive target, or null
+     * @param state   the pilot's state
      */
-    private static void tickCannon(InventoryVehicleEntity vehicle, AbstractIllager pilot, LivingEntity target,
+    private static void tickCannon(InventoryVehicleEntity vehicle,
+                                   AbstractIllager pilot,
+                                   @Nullable LivingEntity target,
                                    PilotState state) {
+        /* Each tick either counts the cooldown down or may fire. The cannon target is updated every tick. */
+        boolean canFire = state.fireCooldown <= 0;
+
+        if (!canFire)
+            state.fireCooldown--;
+
+        PilotStateHolder holder = (PilotStateHolder) vehicle;
+
+        if (target == null) {
+            holder.skyraiders$setCannonTarget(PilotStateHolder.NO_CANNON_TARGET);
+            return;
+        }
+
+        holder.skyraiders$setCannonTarget(target.getId());
+
+        if (!canFire)
+            return;
+
         double range = CommonConfig.cannonOpenFireRange(ImmersiveAircraftAccessor.typeOf(vehicle));
 
         if (vehicle.distanceToSqr(target) > range * range || !pilot.getSensing().hasLineOfSight(target))
@@ -721,13 +726,13 @@ public final class IllagerPilotAI {
                     transform = vehicle.getVehicleTransform();
                     speed = vehicle.getSpeedVector();
                     RandomSource random = pilot.getRandom();
-                    /* One random offset per volley, as a fraction of the distance, so every cannon spreads the same way. */
+                    /* One random offset per shot, as a fraction of the distance, so every cannon spreads the same way. */
                     spreadX = (random.nextFloat() - 0.5f) * 0.1f;
                     spreadY = (random.nextFloat() - 0.5f) * 0.1f;
                     spreadZ = (random.nextFloat() - 0.5f) * 0.1f;
                 }
 
-                Vector4f muzzle = muzzlePosition(cannon, transform, BAMBOO_HOPPER_CANNON_MUZZLE_OFFSET_POSITION);
+                Vector4f muzzle = ImmersiveAircraftAccessor.cannonMuzzle(cannon, transform);
                 double dx = target.getX() - muzzle.x();
                 double dy = target.getEyeY() - muzzle.y();
                 double dz = target.getZ() - muzzle.z();

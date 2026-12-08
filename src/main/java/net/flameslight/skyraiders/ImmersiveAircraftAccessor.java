@@ -9,14 +9,19 @@ import immersive_aircraft.entity.VehicleEntity;
 import immersive_aircraft.entity.weapon.RotaryCannon;
 import immersive_aircraft.entity.weapon.Weapon;
 import net.flameslight.skyraiders.config.CommonConfig;
+import net.flameslight.skyraiders.mixin.immersiveaircraft.RotationalManagerAccessor;
 import net.flameslight.skyraiders.types.SkyRidersSpawningTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.Pillager;
 import net.minecraft.world.entity.monster.Vindicator;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.fml.ModList;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 import java.util.List;
 
@@ -30,6 +35,12 @@ public final class ImmersiveAircraftAccessor {
     private static final float MIN_FLYING_HEALTH = 0.2f;
 
     private static final boolean IMMERSIVE_PILLAGERS_LOADED = ModList.get().isLoaded("immersive_pillagers");
+
+    /*
+        Where the rotary cannon's shots start, relative to the cannon.
+        This value is not accessible from Immersive Aircraft api.
+    */
+    private static final Vector4f CANNON_MUZZLE_OFFSET = new Vector4f(0f, 0.825f, -0.375f, 1f);
 
     /**
      * Tells whether Immersive Pillagers' own controller flies a vehicle instead of this mod: only with Immersive
@@ -130,5 +141,47 @@ public final class ImmersiveAircraftAccessor {
                 if (weapon instanceof RotaryCannon)
                     return true;
         return false;
+    }
+
+    /**
+     * Returns where a rotary cannon's shots start in the world, the same way Immersive Aircraft works it out.
+     *
+     * @param cannon    the rotary cannon
+     * @param transform the vehicle's position and rotation this tick
+     * @return the world position the shots start from
+     */
+    public static Vector4f cannonMuzzle(Weapon cannon, Matrix4f transform) {
+        return new Vector4f(CANNON_MUZZLE_OFFSET).mul(cannon.getMount().transform()).mul(transform);
+    }
+
+    /**
+     * Turns a rotary cannon toward a target on the client, along the same aim the server fires, without the
+     * random spread.
+     *
+     * @param cannon   the rotary cannon
+     * @param vehicle  its vehicle
+     * @param target   the target
+     * @param rotation the cannon's rotation
+     */
+    public static void pointCannonAt(RotaryCannon cannon, VehicleEntity vehicle, Entity target,
+                                     RotationalManagerAccessor rotation) {
+        Vector4f muzzle = cannonMuzzle(cannon, vehicle.getVehicleTransform());
+        double dx = target.getX() - muzzle.x();
+        double dy = target.getEyeY() - muzzle.y();
+        double dz = target.getZ() - muzzle.z();
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+        if (distance < 1.0E-4)
+            return;
+
+        double speed = cannon.getVelocity() / distance;
+        Vec3 vehicleSpeed = vehicle.getSpeedVector();
+        Vector3f aim = new Vector3f((float) (dx * speed - vehicleSpeed.x), (float) (dy * speed - vehicleSpeed.y),
+                (float) (dz * speed - vehicleSpeed.z))
+                .mulTranspose(vehicle.getVehicleNormalTransform())
+                .mulTransposeDirection(cannon.getMount().transform());
+
+        rotation.skyraiders$setYaw((float) -Math.atan2(aim.x, aim.z));
+        rotation.skyraiders$setPitch((float) -Math.atan2(aim.y, Math.sqrt(aim.x * aim.x + aim.z * aim.z)));
     }
 }

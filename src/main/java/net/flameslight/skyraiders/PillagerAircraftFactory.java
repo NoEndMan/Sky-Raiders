@@ -6,6 +6,7 @@ import immersive_aircraft.entity.InventoryVehicleEntity;
 import immersive_aircraft.entity.inventory.VehicleInventoryDescription;
 import immersive_aircraft.entity.inventory.slots.SlotDescription;
 import net.flameslight.skyraiders.types.SkyRidersSpawningTypes;
+import net.flameslight.skyraiders.utils.LevelUtils;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerLevel;
@@ -215,7 +216,7 @@ public final class PillagerAircraftFactory {
         if (pilot == null) {
             /* The existing riding partner may already be in a raid, so it is still added, standing. */
             if (second != null)
-                level.addFreshEntity(second);
+                LevelUtils.addEntity(level, second);
             return;
         }
 
@@ -231,10 +232,10 @@ public final class PillagerAircraftFactory {
 
         boolean seated = second != null && second.startRiding(vehicle);
 
-        level.addFreshEntityWithPassengers(vehicle);
+        LevelUtils.addEntityWithPassengers(level, vehicle);
 
         if (second != null && !seated)
-            level.addFreshEntity(second);
+            LevelUtils.addEntity(level, second);
     }
 
     /**
@@ -255,7 +256,7 @@ public final class PillagerAircraftFactory {
         InventoryVehicleEntity vehicle = createVehicle(level, type, x, y, z, yaw);
 
         if (vehicle != null)
-            level.addFreshEntity(vehicle);
+            LevelUtils.addEntity(level, vehicle);
 
         return vehicle;
     }
@@ -277,7 +278,7 @@ public final class PillagerAircraftFactory {
             return;
 
         pilot.startRiding(vehicle, true);
-        level.addFreshEntity(pilot);
+        LevelUtils.addEntity(level, pilot);
 
         if (type != SkyRidersSpawningTypes.GYRODYNE)
             return;
@@ -289,6 +290,6 @@ public final class PillagerAircraftFactory {
             return;
 
         ridingPartner.startRiding(vehicle);
-        level.addFreshEntity(ridingPartner);
+        LevelUtils.addEntity(level, ridingPartner);
     }
 }
