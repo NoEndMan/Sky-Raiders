@@ -8,6 +8,7 @@
     "MobMixin",
     "immersiveaircraft.BombDropVelocityMixin",
     "immersiveaircraft.BulletWeaponAmmoMixin",
+    "immersiveaircraft.BulletWeaponDrawnMuzzleMixin",
     "immersiveaircraft.EngineVehicleFuelMixin",
     "immersiveaircraft.ImmersivePillagersControllerMixin",
     "immersiveaircraft.NearestAttackableTargetGoalMixin",

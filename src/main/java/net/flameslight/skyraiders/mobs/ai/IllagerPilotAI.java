@@ -106,6 +106,9 @@ public final class IllagerPilotAI {
 
         PilotState state = ((PilotStateHolder) vehicle).skyraiders$pilotState();
 
+        /* Every tick, so the cannons and bomb bays can fire from the pose clients draw. */
+        state.recordPose(vehicle);
+
         /*
             The anchor is the point the vehicle circles or idles around, at the height it flies at: the raided
             village's center while in a raid (and kept after it), else the spawn position.
@@ -674,7 +677,8 @@ public final class IllagerPilotAI {
      * Turns the rotary cannons toward the pilot's target, and fires them in bursts when the target is in cannon range
      * and in sight.
      * Each cannon aims from its own barrel, and the aim makes up for the vehicle's speed, which every bullet also
-     * gets. Ammo is not used (BulletWeaponAmmoMixin).
+     * gets. Once the drawn pose is known, the range, the aim and the bullets start from where clients draw the
+     * vehicle (BulletWeaponDrawnMuzzleMixin), else from the vehicle itself. Ammo is not used (BulletWeaponAmmoMixin).
      *
      * @param vehicle the vehicle
      * @param pilot   its pilot
@@ -704,8 +708,19 @@ public final class IllagerPilotAI {
             return;
 
         double range = CommonConfig.cannonOpenFireRange(ImmersiveAircraftAccessor.typeOf(vehicle));
+        boolean drawn = state.hasDrawnPose();
+        double distanceSqr;
 
-        if (vehicle.distanceToSqr(target) > range * range || !pilot.getSensing().hasLineOfSight(target))
+        if (drawn) {
+            double dx = target.getX() - state.drawnX();
+            double dy = target.getY() - state.drawnY();
+            double dz = target.getZ() - state.drawnZ();
+
+            distanceSqr = dx * dx + dy * dy + dz * dz;
+        } else
+            distanceSqr = vehicle.distanceToSqr(target);
+
+        if (distanceSqr > range * range || !pilot.getSensing().hasLineOfSight(target))
             return;
 
         Matrix4f transform = null;
@@ -715,39 +730,55 @@ public final class IllagerPilotAI {
         float spreadZ = 0f;
         boolean fired = false;
 
-        for (Map.Entry<Integer, List<Weapon>> slot : vehicle.getWeapons().entrySet()) {
-            List<Weapon> weapons = slot.getValue();
+        try {
+            for (Map.Entry<Integer, List<Weapon>> slot : vehicle.getWeapons().entrySet()) {
+                List<Weapon> weapons = slot.getValue();
 
-            for (int index = 0; index < weapons.size(); index++) {
-                if (!(weapons.get(index) instanceof RotaryCannon cannon))
-                    continue;
+                for (int index = 0; index < weapons.size(); index++) {
+                    if (!(weapons.get(index) instanceof RotaryCannon cannon))
+                        continue;
 
-                if (transform == null) {
-                    transform = vehicle.getVehicleTransform();
-                    speed = vehicle.getSpeedVector();
-                    RandomSource random = pilot.getRandom();
-                    /* One random offset per shot, as a fraction of the distance, so every cannon spreads the same way. */
-                    spreadX = (random.nextFloat() - 0.5f) * 0.1f;
-                    spreadY = (random.nextFloat() - 0.5f) * 0.1f;
-                    spreadZ = (random.nextFloat() - 0.5f) * 0.1f;
+                    if (transform == null) {
+                        if (drawn) {
+                            transform = state.drawnTransform();
+                            /* Read by BulletWeaponDrawnMuzzleMixin during the fireWeapon calls below. */
+                            holder.skyraiders$setShotTransform(transform);
+                        } else
+                            transform = vehicle.getVehicleTransform();
+
+                        speed = vehicle.getSpeedVector();
+                        RandomSource random = pilot.getRandom();
+                        /* One random offset per shot, as a fraction of the distance, so every cannon spreads the same way. */
+                        spreadX = (random.nextFloat() - 0.5f) * 0.1f;
+                        spreadY = (random.nextFloat() - 0.5f) * 0.1f;
+                        spreadZ = (random.nextFloat() - 0.5f) * 0.1f;
+                    }
+
+                    Vector4f muzzle = ImmersiveAircraftAccessor.cannonMuzzle(cannon, transform);
+                    double dx = target.getX() - muzzle.x();
+                    double dy = target.getEyeY() - muzzle.y();
+                    double dz = target.getZ() - muzzle.z();
+                    double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+                    if (distance < 1.0E-4)
+                        continue;
+
+                    /* Unit aim with spread, at bullet speed, minus the vehicle velocity the bullet inherits. */
+                    Vector3f direction = new Vector3f(
+                            (float) (dx / distance + spreadX),
+                            (float) (dy / distance + spreadY),
+                            (float) (dz / distance + spreadZ))
+                            .normalize()
+                            .mul(cannon.getVelocity())
+                            .sub((float) speed.x, (float) speed.y, (float) speed.z).normalize();
+
+                    vehicle.fireWeapon(slot.getKey(), index, direction);
+                    fired = true;
                 }
-
-                Vector4f muzzle = ImmersiveAircraftAccessor.cannonMuzzle(cannon, transform);
-                double dx = target.getX() - muzzle.x();
-                double dy = target.getEyeY() - muzzle.y();
-                double dz = target.getZ() - muzzle.z();
-                double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-                if (distance < 1.0E-4)
-                    continue;
-                /* Unit aim with spread, at bullet speed, minus the vehicle velocity the bullet inherits. */
-                Vector3f direction = new Vector3f(
-                        (float) (dx / distance + spreadX), (float) (dy / distance + spreadY),
-                        (float) (dz / distance + spreadZ)).normalize().mul(cannon.getVelocity())
-                        .sub((float) speed.x, (float) speed.y, (float) speed.z).normalize();
-                vehicle.fireWeapon(slot.getKey(), index, direction);
-                fired = true;
             }
+        } finally {
+            if (drawn)
+                holder.skyraiders$setShotTransform(null);
         }
 
         if (!fired)
@@ -762,7 +793,8 @@ public final class IllagerPilotAI {
 
     /**
      * Starts a bomb attack when the pilot is above its target (at any height), less than 6 blocks from it sideways,
-     * and the vehicle has a bomb bay. An attack drops bombVolleysPerAttack volleys from every bomb bay, a quarter
+     * and the vehicle has a bomb bay. Once the drawn pose is known, the aiming is from where clients draw the vehicle,
+     * since the bombs drop from there. An attack drops bombVolleysPerAttack volleys from every bomb bay, a quarter
      * second apart. Ammo is not used (BulletWeaponAmmoMixin).
      *
      * @param vehicle the armed vehicle
@@ -772,10 +804,12 @@ public final class IllagerPilotAI {
      */
     private static void tickBombBay(InventoryVehicleEntity vehicle, AbstractIllager pilot, LivingEntity target,
                                     PilotState state) {
-        double dx = target.getX() - pilot.getX();
-        double dz = target.getZ() - pilot.getZ();
+        boolean drawn = state.hasDrawnPose();
+        double dx = target.getX() - (drawn ? state.drawnX() : pilot.getX());
+        double dz = target.getZ() - (drawn ? state.drawnZ() : pilot.getZ());
+        double y = drawn ? state.drawnY() : pilot.getY();
 
-        if (pilot.getY() <= target.getY() || dx * dx + dz * dz >= BOMB_DROP_DISTANCE_SQR || !hasBombBay(vehicle))
+        if (y <= target.getY() || dx * dx + dz * dz >= BOMB_DROP_DISTANCE_SQR || !hasBombBay(vehicle))
             return;
 
         int volleys = CommonConfig.BOMB_VOLLEYS_PER_ATTACK.get();
@@ -801,22 +835,36 @@ public final class IllagerPilotAI {
     }
 
     /**
-     * Drops one bomb from every bomb bay of the vehicle. After the attack's last volley, waits bombCooldownSeconds
-     * before the next attack.
+     * Drops one bomb from every bomb bay of the vehicle. Once the drawn pose is known, the bombs drop from where
+     * clients draw the vehicle (BulletWeaponDrawnMuzzleMixin), else from the vehicle itself. After the attack's last
+     * volley, waits bombCooldownSeconds before the next attack.
      *
      * @param vehicle the armed vehicle
      * @param state   the controller state
      */
     private static void dropVolley(InventoryVehicleEntity vehicle, PilotState state) {
+        PilotStateHolder holder = (PilotStateHolder) vehicle;
+        boolean drawn = state.hasDrawnPose();
+
+        /* Read by BulletWeaponDrawnMuzzleMixin during the fireWeapon calls below. */
+        if (drawn)
+            holder.skyraiders$setShotTransform(state.drawnTransform());
+
         /*
             A bomb bay drops straight down, the direction only scales its zero launch velocity. A new vector per bomb,
             because firing changes the vector it is given.
          */
-        for (Map.Entry<Integer, List<Weapon>> slot : vehicle.getWeapons().entrySet()) {
-            List<Weapon> weapons = slot.getValue();
-            for (int index = 0; index < weapons.size(); index++)
-                if (weapons.get(index) instanceof BombBay)
-                    vehicle.fireWeapon(slot.getKey(), index, new Vector3f(0f, -1f, 0f));
+        try {
+            for (Map.Entry<Integer, List<Weapon>> slot : vehicle.getWeapons().entrySet()) {
+                List<Weapon> weapons = slot.getValue();
+
+                for (int index = 0; index < weapons.size(); index++)
+                    if (weapons.get(index) instanceof BombBay)
+                        vehicle.fireWeapon(slot.getKey(), index, new Vector3f(0f, -1f, 0f));
+            }
+        } finally {
+            if (drawn)
+                holder.skyraiders$setShotTransform(null);
         }
 
         state.bombVolleysLeft--;
