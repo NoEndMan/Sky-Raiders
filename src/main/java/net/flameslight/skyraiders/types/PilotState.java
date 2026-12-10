@@ -2,6 +2,7 @@ package net.flameslight.skyraiders.types;
 
 import immersive_aircraft.entity.VehicleEntity;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.raid.Raider;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -43,7 +44,10 @@ public final class PilotState {
     public int bombVolleysLeft;
     /** Ticks until the next volley of the current attack. */
     public int bombVolleyDelay;
-    /** Entity id of the pilot the state belongs to. A different pilot resets the burst. */
+    /**
+     * Entity id of the pilot the state belongs to, Integer.MIN_VALUE when it has no pilot. A different pilot resets the
+     * burst and the targeting state.
+     */
     public int lastPilotId = Integer.MIN_VALUE;
     /** Whether the anchor was set. */
     public boolean anchorSet;
@@ -74,6 +78,32 @@ public final class PilotState {
     public Raider captain;
     /** Game time of the next search for a patrol captain (helicopters out of a raid). */
     public long nextCaptainSearchTick;
+
+    /** The followTarget (the pilot's vanilla target) the isAlive cooldown belongs to, or null. */
+    @Nullable
+    public LivingEntity followTargetCandidate;
+    /** Ticks until the followTarget's next isAlive check. */
+    public int followedIsAliveCheckCooldown;
+    /** Ticks until an attacker can change the followTarget again. */
+    public int followSwitchCooldown;
+    /** The last mob or player that hit the pilot or the vehicle, shot instead of closestTarget, or null. */
+    @Nullable
+    public LivingEntity attackerTarget;
+    /** Ticks until a hit by a different attacker can replace attackerTarget. */
+    public int attackerSwitchCooldown;
+    /** Ticks until attackerTarget's next isAlive check. */
+    public int attackerIsAliveCheckCooldown;
+    /** The closest mob or player in open fire range that the pilot's target goals would attack, or null. */
+    @Nullable
+    public LivingEntity closestTarget;
+    /** Ticks until the next closestTarget search. 0, so the first search runs on the pilot's first tick. */
+    public int closestSearchCooldown;
+    /** Ticks until the next open fire range check of the targets in use. */
+    public int openFireRangeCheckCooldown;
+    /** Whether the attack target in use (attackerTarget or closestTarget) was in open fire range at its last check. */
+    public boolean attackTargetInOpenFireRange;
+    /** Whether the followTarget was in open fire range at its last check. The cannon prefers it to closestTarget. */
+    public boolean followTargetInOpenFireRange;
 
     /**
      * Records the vehicle's pose of this tick. Starts the history over when the previous tick was not recorded, so
@@ -141,6 +171,23 @@ public final class PilotState {
      */
     public float drawnZ() {
         return this.poses[this.poseHead * POSE_STRIDE + 2];
+    }
+
+    /**
+     * Clears the targeting state a new pilot must not inherit, and drops the entity references so they do not keep
+     * removed entities around. Called when the pilot changes or leaves. The isAlive and range check cooldowns are not
+     * reset: the isAlive ones are set whenever their target is set, and the range one is set to 0 whenever a new
+     * followTarget or attackerTarget is set.
+     */
+    public void resetTargeting() {
+        this.followTargetCandidate = null;
+        this.attackerTarget = null;
+        this.closestTarget = null;
+        this.attackTargetInOpenFireRange = false;
+        this.followTargetInOpenFireRange = false;
+        this.attackerSwitchCooldown = 0;
+        this.followSwitchCooldown = 0;
+        this.closestSearchCooldown = 0;
     }
 
     /**

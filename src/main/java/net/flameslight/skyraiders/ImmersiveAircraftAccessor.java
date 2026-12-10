@@ -13,7 +13,6 @@ import net.flameslight.skyraiders.mixin.immersiveaircraft.RotationalManagerAcces
 import net.flameslight.skyraiders.types.SkyRidersSpawningTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.Pillager;
 import net.minecraft.world.entity.monster.Vindicator;
 import net.minecraft.world.phys.Vec3;
@@ -27,7 +26,7 @@ import java.util.List;
 
 /**
  * Shared Immersive Aircraft checks for the Sky Riders: who pilots, which vehicles they board, when a vehicle can still
- * fly, and which pilot goals stay off.
+ * fly, and which mob is a main pilot this mod flies.
  */
 public final class ImmersiveAircraftAccessor {
 
@@ -91,27 +90,15 @@ public final class ImmersiveAircraftAccessor {
     }
 
     /**
-     * Tells whether a mob is the pilot of a vehicle this mod flies. Checks first whether it rides anything, since most
-     * mobs ride nothing.
+     * Tells whether a passenger mob is piloting a vehicle this mod flies.
+     * Checks first whether it rides anything, since most mobs ride nothing.
      *
      * @param mob the mob
-     * @return true for a pilot this mod flies
+     * @return true for a main pilot this mod flies
      */
     public static boolean isFlyingPilot(Mob mob) {
         return mob.getVehicle() instanceof VehicleEntity vehicle && isFlownByThisMod(vehicle, mob)
                 && vehicle.getControllingPassenger() == mob;
-    }
-
-    /**
-     * Turns off a pilot's move and look goals. This also stops its attack goals (crossbow, bow, melee and most modded
-     * gun goals), so it only uses the vehicle's weapons. Its target goals keep running, so it still picks targets.
-     * Vanilla turns the goals back on (Mob.updateControlFlags) once it stops piloting.
-     *
-     * @param pilot the pilot
-     */
-    public static void disablePilotGoals(Mob pilot) {
-        pilot.goalSelector.disableControlFlag(Goal.Flag.MOVE);
-        pilot.goalSelector.disableControlFlag(Goal.Flag.LOOK);
     }
 
     /**

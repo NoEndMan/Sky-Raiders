@@ -11,18 +11,25 @@ import immersive_aircraft.entity.weapon.Weapon;
 import net.flameslight.skyraiders.ImmersiveAircraftAccessor;
 import net.flameslight.skyraiders.config.CommonConfig;
 import net.flameslight.skyraiders.logger.ModLogger;
+import net.flameslight.skyraiders.mixin.NearestAttackableTargetGoalAccessor;
 import net.flameslight.skyraiders.types.PilotState;
 import net.flameslight.skyraiders.types.PilotStateHolder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.monster.AbstractIllager;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.raid.Raid;
 import net.minecraft.world.entity.raid.Raider;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -31,6 +38,7 @@ import org.joml.Vector4f;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The ai code for pillagers/vindicators that makes them able to fly and control an Immersive Aircraft vehicle, server side.
@@ -85,15 +93,24 @@ public final class IllagerPilotAI {
     private static final int CAPTAIN_SEARCH_INTERVAL = 40;
     private static final int CAPTAIN_SEARCH_RANGE = 48;
 
+    /* Ticks between two isAlive checks of the followTarget or the attackerTarget. */
+    private static final int IS_ALIVE_CHECK_COOLDOWN_IN_TICKS = 30;
+    /* Ticks between two closestTarget searches. */
+    private static final int CLOSEST_SEARCH_COOLDOWN_IN_TICKS = 30;
+    /* Ticks between two open fire range checks of the targets in use (attackerTarget, followTarget, closestTarget). */
+    private static final int OPEN_FIRE_RANGE_CHECK_COOLDOWN_IN_TICKS = 5;
+    /* Ticks before a hit by a different attacker can replace the attackerTarget. */
+    private static final int ATTACKER_SWITCH_COOLDOWN_IN_TICKS = 20;
+    /* Ticks before an attacker can change the followTarget again. */
+    private static final int FOLLOW_SWITCH_COOLDOWN_IN_TICKS = 300;
+
     /** Returned by surfaceAt when the chunk is not loaded. */
     public static final int NO_SURFACE = Integer.MIN_VALUE;
     /** Height above the ground that planes spawn at, and above the raided village that they fly to and circle at. */
     public static final int PLANES_SPAWN_HEIGHT = 26;
 
     /**
-     * Runs one tick of the pilot controller: turns off the pilot's own attacks, remembers the spawn point and the
-     * raided village, steers the vehicle, then fires the cannons and the bomb bays. The pilot's attacks are turned off
-     * here from the first tick, and MobMixin keeps them off.
+     * Runs one tick of the pilot controller AI
      *
      * @param vehicle the vehicle
      * @param pilot   its illager pilot
@@ -101,8 +118,6 @@ public final class IllagerPilotAI {
     public static void tick(VehicleEntity vehicle, AbstractIllager pilot) {
         if (!(vehicle.level() instanceof ServerLevel level))
             return;
-
-        ImmersiveAircraftAccessor.disablePilotGoals(pilot);
 
         PilotState state = ((PilotStateHolder) vehicle).skyraiders$pilotState();
 
@@ -132,33 +147,109 @@ public final class IllagerPilotAI {
             state.lastPilotId = pilot.getId();
             state.fireCooldown = 0;
             state.burstLeft = 0;
+            state.resetTargeting();
         }
 
         if (vehicle instanceof EngineVehicle engine && engine.getEngineTarget() < 1f)
             engine.setEngineTarget(1f);
 
-        LivingEntity target = pilot.getTarget();
+        /* The switch cooldowns count down every tick, so they keep running between hits. */
+        if (state.attackerSwitchCooldown > 0)
+            state.attackerSwitchCooldown--;
+        if (state.followSwitchCooldown > 0)
+            state.followSwitchCooldown--;
 
-        if (target != null && !target.isAlive())
-            target = null;
+        /*
+            On a hit on the pilot, starves vanilla's HurtByTargetGoal, so only offerAttacker would make
+            the attacker the followTarget, and nearby raiders are not alerted. The vehicle ticks before its passengers,
+            and this runs before the followTarget read below, so a followTarget set here starts its cooldown this tick.
+         */
+        LivingEntity hurtBy = pilot.getLastHurtByMob();
+
+        if (hurtBy != null) {
+            pilot.setLastHurtByMob(null);
+            offerAttacker(pilot, hurtBy, state);
+        }
+
+        /*
+            The followTarget, the pilot's vanilla target. It is checked with isAlive once every
+            IS_ALIVE_CHECK_COOLDOWN_IN_TICKS, starting that long after it changed, never on the tick it changed.
+         */
+        LivingEntity followTarget = pilot.getTarget();
+
+        if (followTarget != state.followTargetCandidate) {
+            state.followTargetCandidate = followTarget;
+            state.followedIsAliveCheckCooldown = IS_ALIVE_CHECK_COOLDOWN_IN_TICKS;
+            /* The new followTarget's open fire range is checked by this tick's cannon handling. */
+            state.followTargetInOpenFireRange = false;
+            state.openFireRangeCheckCooldown = 0;
+        } else if (followTarget != null && --state.followedIsAliveCheckCooldown <= 0) {
+            state.followedIsAliveCheckCooldown = IS_ALIVE_CHECK_COOLDOWN_IN_TICKS;
+
+            if (!followTarget.isAlive()) {
+                pilot.setTarget(null);
+                state.followTargetCandidate = null;
+                followTarget = null;
+            }
+        }
 
         if (vehicle instanceof Rotorcraft)
-            tickHelicopter(level, vehicle, pilot, raid, target, state);
+            tickHelicopter(level, vehicle, pilot, raid, followTarget, state);
         else if (vehicle instanceof AirplaneEntity)
-            tickPlane(level, vehicle, raid, target, state);
+            tickPlane(level, vehicle, raid, followTarget, state);
 
         if (!(vehicle instanceof InventoryVehicleEntity armed))
             return;
 
-        tickCannon(armed, pilot, target, state);
+        tickCannon(armed, pilot, followTarget, state);
 
         if (state.bombVolleysLeft > 0) {
             if (--state.bombVolleyDelay <= 0)
                 dropVolley(armed, state);
         } else if (state.bombCooldown > 0)
             state.bombCooldown--;
-        else if (target != null)
-            tickBombBay(armed, pilot, target, state);
+        else if (followTarget != null)
+            tickBombBay(armed, pilot, followTarget, state);
+    }
+
+    /**
+     * Takes an entity that hit the pilot or its vehicle as the attackerTarget, which the cannon shoots before any other
+     * target. Runs only on a hit and never calls isAlive. Raiders (every illager included, raid or not) and players the
+     * pilot cannot attack are ignored. Every accepted hit also makes the attacker the followTarget, at most once every
+     * FOLLOW_SWITCH_COOLDOWN_IN_TICKS.
+     *
+     * @param pilot    the pilot
+     * @param attacker the mob or player that hit the pilot or the vehicle
+     * @param state    the vehicle's controller state
+     */
+    public static void offerAttacker(AbstractIllager pilot, LivingEntity attacker, PilotState state) {
+        if (attacker != state.attackerTarget) {
+            /*
+                First checks if attacker can be switched, then checks for a valid attacker.
+                AbstractIllager extends Raider, so this also ignores every illager.
+            */
+            if ((state.attackerTarget != null && state.attackerSwitchCooldown > 0)
+                    || attacker instanceof Raider
+                    || (attacker instanceof Player player
+                            && (player.getAbilities().invulnerable
+                                || player.isSpectator()
+                                || pilot.level().getDifficulty() == Difficulty.PEACEFUL)))
+                return;
+
+            state.attackerTarget = attacker;
+            state.attackerSwitchCooldown = ATTACKER_SWITCH_COOLDOWN_IN_TICKS;
+            state.attackerIsAliveCheckCooldown = IS_ALIVE_CHECK_COOLDOWN_IN_TICKS;
+
+            /* No search runs while there is an attacker. The next cannon tick checks its range before it fires. */
+            state.closestTarget = null;
+            state.attackTargetInOpenFireRange = false;
+            state.openFireRangeCheckCooldown = 0;
+        }
+
+        if (state.followSwitchCooldown <= 0 && pilot.getTarget() != attacker) {
+            pilot.setTarget(attacker);
+            state.followSwitchCooldown = FOLLOW_SWITCH_COOLDOWN_IN_TICKS;
+        }
     }
 
     /**
@@ -674,53 +765,118 @@ public final class IllagerPilotAI {
     }
 
     /**
-     * Turns the rotary cannons toward the pilot's target, and fires them in bursts when the target is in cannon range
-     * and in sight.
-     * Each cannon aims from its own barrel, and the aim makes up for the vehicle's speed, which every bullet also
-     * gets. Once the drawn pose is known, the range, the aim and the bullets start from where clients draw the
-     * vehicle (BulletWeaponDrawnMuzzleMixin), else from the vehicle itself. Ammo is not used (BulletWeaponAmmoMixin).
+     * Picks the cannon target by priority (attackerTarget, then followTarget in open fire range, then closestTarget),
+     * turns the rotary cannons toward it, and fires them in bursts when it is in open fire range and in sight. Shots
+     * start from the drawn pose once it is known (BulletWeaponDrawnMuzzleMixin) and use no ammo (BulletWeaponAmmoMixin).
      *
-     * @param vehicle the vehicle
-     * @param pilot   its pilot
-     * @param target  the pilot's alive target, or null
-     * @param state   the pilot's state
+     * @param vehicle      the vehicle
+     * @param pilot        its pilot
+     * @param followTarget the pilot's followTarget, or null
+     * @param state        the pilot's state
      */
-    private static void tickCannon(InventoryVehicleEntity vehicle,
-                                   AbstractIllager pilot,
-                                   @Nullable LivingEntity target,
-                                   PilotState state) {
+    private static void tickCannon(InventoryVehicleEntity vehicle, AbstractIllager pilot,
+                                   @Nullable LivingEntity followTarget, PilotState state) {
         /* Each tick either counts the cooldown down or may fire. The cannon target is updated every tick. */
         boolean canFire = state.fireCooldown <= 0;
 
         if (!canFire)
             state.fireCooldown--;
 
+        boolean drawn = state.hasDrawnPose();
+        boolean openFireRangeTick = --state.openFireRangeCheckCooldown <= 0;
+        double openFireRangeSqr = -1.0;
+
+        if (openFireRangeTick)
+            state.openFireRangeCheckCooldown = OPEN_FIRE_RANGE_CHECK_COOLDOWN_IN_TICKS;
+        if (state.closestSearchCooldown > 0)
+            state.closestSearchCooldown--;
+
+        LivingEntity attacker = state.attackerTarget;
+
+        if (attacker != null) {
+            boolean keep = true;
+
+            if (openFireRangeTick) {
+                openFireRangeSqr = getOpenFireRangeSqr(vehicle);
+                state.attackTargetInOpenFireRange = getDistanceSqrFromDrawnPose(attacker, vehicle, state, drawn) <= openFireRangeSqr;
+                keep = state.attackTargetInOpenFireRange;
+            }
+
+            if (keep && --state.attackerIsAliveCheckCooldown <= 0) {
+                state.attackerIsAliveCheckCooldown = IS_ALIVE_CHECK_COOLDOWN_IN_TICKS;
+                keep = attacker.isAlive();
+            }
+
+            /* The existing sight gate, on the same ticks as before, now clearing the attacker. */
+            if (keep && canFire && state.attackTargetInOpenFireRange && !pilot.getSensing().hasLineOfSight(attacker))
+                keep = false;
+
+            if (!keep) {
+                attacker = null;
+                state.attackerTarget = null;
+                state.attackTargetInOpenFireRange = false;
+                /* The followTarget's range is checked, and the closestTarget searched when it is needed, this tick. */
+                openFireRangeTick = true;
+                state.openFireRangeCheckCooldown = OPEN_FIRE_RANGE_CHECK_COOLDOWN_IN_TICKS;
+                state.closestSearchCooldown = 0;
+            }
+        }
+
+        LivingEntity cannonTarget = attacker;
+        boolean inOpenFireRange = state.attackTargetInOpenFireRange;
+
+        if (attacker == null) {
+            if (followTarget != null && openFireRangeTick) {
+                if (openFireRangeSqr < 0.0)
+                    openFireRangeSqr = getOpenFireRangeSqr(vehicle);
+
+                state.followTargetInOpenFireRange = getDistanceSqrFromDrawnPose(followTarget, vehicle, state, drawn) <= openFireRangeSqr;
+            }
+
+            if (followTarget != null && state.followTargetInOpenFireRange) {
+                cannonTarget = followTarget;
+                inOpenFireRange = true;
+            } else {
+                /* The closestTarget, searched and range checked only while it is the one in use. */
+                LivingEntity closest = state.closestTarget;
+
+                if (state.closestSearchCooldown <= 0) {
+                    state.closestSearchCooldown = CLOSEST_SEARCH_COOLDOWN_IN_TICKS;
+
+                    if (openFireRangeSqr < 0.0)
+                        openFireRangeSqr = getOpenFireRangeSqr(vehicle);
+
+                    closest = findClosestInOpenFireRange(pilot, vehicle.level(),
+                            drawn ? state.drawnX() : vehicle.getX(),
+                            drawn ? state.drawnY() : vehicle.getY(),
+                            drawn ? state.drawnZ() : vehicle.getZ(), openFireRangeSqr);
+                    state.closestTarget = closest;
+                    /* A target found by the search was in range at pick time, so it needs no extra distance check. */
+                    state.attackTargetInOpenFireRange = closest != null;
+                } else if (closest != null && openFireRangeTick) {
+                    if (openFireRangeSqr < 0.0)
+                        openFireRangeSqr = getOpenFireRangeSqr(vehicle);
+                    state.attackTargetInOpenFireRange = getDistanceSqrFromDrawnPose(closest, vehicle, state, drawn) <= openFireRangeSqr;
+                }
+
+                cannonTarget = closest;
+                inOpenFireRange = state.attackTargetInOpenFireRange;
+            }
+        }
+
         PilotStateHolder holder = (PilotStateHolder) vehicle;
 
-        if (target == null) {
+        if (cannonTarget == null) {
             holder.skyraiders$setCannonTarget(PilotStateHolder.NO_CANNON_TARGET);
             return;
         }
 
-        holder.skyraiders$setCannonTarget(target.getId());
+        holder.skyraiders$setCannonTarget(cannonTarget.getId());
 
-        if (!canFire)
-            return;
-
-        double range = CommonConfig.cannonOpenFireRange(ImmersiveAircraftAccessor.typeOf(vehicle));
-        boolean drawn = state.hasDrawnPose();
-        double distanceSqr;
-
-        if (drawn) {
-            double dx = target.getX() - state.drawnX();
-            double dy = target.getY() - state.drawnY();
-            double dz = target.getZ() - state.drawnZ();
-
-            distanceSqr = dx * dx + dy * dy + dz * dz;
-        } else
-            distanceSqr = vehicle.distanceToSqr(target);
-
-        if (distanceSqr > range * range || !pilot.getSensing().hasLineOfSight(target))
+        /* A closestTarget out of open fire range is kept but not shot. The attacker's sight was checked above. */
+        if (!canFire
+                || !inOpenFireRange
+                || (attacker == null && !pilot.getSensing().hasLineOfSight(cannonTarget)))
             return;
 
         Matrix4f transform = null;
@@ -755,9 +911,9 @@ public final class IllagerPilotAI {
                     }
 
                     Vector4f muzzle = ImmersiveAircraftAccessor.cannonMuzzle(cannon, transform);
-                    double dx = target.getX() - muzzle.x();
-                    double dy = target.getEyeY() - muzzle.y();
-                    double dz = target.getZ() - muzzle.z();
+                    double dx = cannonTarget.getX() - muzzle.x();
+                    double dy = cannonTarget.getEyeY() - muzzle.y();
+                    double dz = cannonTarget.getZ() - muzzle.z();
                     double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
                     if (distance < 1.0E-4)
@@ -789,6 +945,114 @@ public final class IllagerPilotAI {
         state.burstLeft--;
         /* Minus one: the tick that counts the cooldown down to 0 is not a firing tick. */
         state.fireCooldown = (state.burstLeft > 0 ? SHOT_INTERVAL : BURST_PAUSE) - 1;
+    }
+
+    /**
+     * Finds the closest mob or player within open fire range that the pilot's own target goals
+     * (NearestAttackableTargetGoal, modded ones included) would attack. The entity search filter runs lock-free checks
+     * only, distance first and type second. A nearest-first scan with no sort then tests each candidate with its goal's
+     * vanilla targeting conditions (alive, canAttack and sight), usually only the first one.
+     *
+     * @param pilot            the pilot
+     * @param level            the level
+     * @param x                the search centre X, the drawn pose, or the vehicle before the drawn pose is known
+     * @param y                the search centre Y, the drawn pose, or the vehicle before the drawn pose is known
+     * @param z                the search centre Z, the drawn pose, or the vehicle before the drawn pose is known
+     * @param openFireRangeSqr the open fire range, squared
+     * @return the closest valid target, or null when there is none
+     */
+    @Nullable
+    private static LivingEntity findClosestInOpenFireRange(AbstractIllager pilot, Level level, double x, double y,
+                                                           double z, double openFireRangeSqr) {
+        Set<WrappedGoal> goals = pilot.targetSelector.getAvailableGoals();
+        Class<?>[] types = new Class<?>[goals.size()];
+        TargetingConditions[] conditions = new TargetingConditions[goals.size()];
+        int count = 0;
+
+        for (WrappedGoal wrapped : goals)
+            if (wrapped.getGoal() instanceof NearestAttackableTargetGoalAccessor goal) {
+                types[count] = goal.skyraiders$targetType();
+                conditions[count] = goal.skyraiders$targetConditions();
+                count++;
+            }
+
+        if (count == 0)
+            return null;
+
+        int typeCount = count;
+        double openFireRange = Math.sqrt(openFireRangeSqr);
+        List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class,
+                new AABB(x - openFireRange, y - openFireRange, z - openFireRange,
+                        x + openFireRange, y + openFireRange, z + openFireRange),
+                entity -> entity.distanceToSqr(x, y, z) <= openFireRangeSqr
+                        && typeIndex(entity, types, typeCount) >= 0);
+
+        for (int left = candidates.size(); left > 0; left--) {
+            int nearest = -1;
+            double nearestSqr = Double.MAX_VALUE;
+
+            for (int i = 0; i < candidates.size(); i++) {
+                LivingEntity candidate = candidates.get(i);
+
+                if (candidate == null)
+                    continue;
+
+                double distanceSqr = candidate.distanceToSqr(x, y, z);
+
+                if (distanceSqr < nearestSqr) {
+                    nearestSqr = distanceSqr;
+                    nearest = i;
+                }
+            }
+
+            LivingEntity candidate = candidates.get(nearest);
+
+            if (conditions[typeIndex(candidate, types, typeCount)].test(pilot, candidate))
+                return candidate;
+
+            candidates.set(nearest, null);
+        }
+
+        return null;
+    }
+
+    private static double getOpenFireRangeSqr(InventoryVehicleEntity vehicle) {
+        double openFireRange = CommonConfig.cannonOpenFireRange(ImmersiveAircraftAccessor.typeOf(vehicle));
+        return openFireRange * openFireRange;
+    }
+
+    /**
+     * Returns an entity's squared distance from the vehicle's drawn pose, or from the vehicle itself before the drawn
+     * pose is known.
+     *
+     * @param entity  the entity
+     * @param vehicle the vehicle
+     * @param state   the vehicle's controller state
+     * @param drawn   whether the drawn pose is known
+     * @return the squared distance
+     */
+    private static double getDistanceSqrFromDrawnPose(LivingEntity entity, InventoryVehicleEntity vehicle,
+                                                      PilotState state, boolean drawn) {
+        return drawn
+                ? entity.distanceToSqr(state.drawnX(), state.drawnY(), state.drawnZ())
+                : entity.distanceToSqr(vehicle);
+    }
+
+    /**
+     * Returns the index of the first target type an entity is an instance of.
+     * findClosestInOpenFireRange helper.
+     *
+     * @param entity the entity
+     * @param types  the target types
+     * @param count  how many entries of types are set
+     * @return the index, or -1 when it matches none
+     */
+    private static int typeIndex(LivingEntity entity, Class<?>[] types, int count) {
+        for (int i = 0; i < count; i++)
+            if (types[i].isInstance(entity))
+                return i;
+
+        return -1;
     }
 
     /**

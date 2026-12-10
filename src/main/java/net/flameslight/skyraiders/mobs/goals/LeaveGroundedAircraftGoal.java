@@ -7,7 +7,7 @@ import net.minecraft.world.entity.monster.AbstractIllager;
 
 /**
  * Leaves an Immersive Aircraft vehicle that can no longer fly (ImmersiveAircraftAccessor.canFly) once it is on the ground or
- * in water.
+ * in water. It has no flags, so it keeps running beside BlockPilotGoalsGoal while its illager is the main pilot.
  */
 public final class LeaveGroundedAircraftGoal extends Goal {
 

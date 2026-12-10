@@ -5,7 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "skyraiders.refmap.json",
   "mixins": [
-    "MobMixin",
+    "NearestAttackableTargetGoalAccessor",
     "immersiveaircraft.BombDropVelocityMixin",
     "immersiveaircraft.BulletWeaponAmmoMixin",
     "immersiveaircraft.BulletWeaponDrawnMuzzleMixin",
