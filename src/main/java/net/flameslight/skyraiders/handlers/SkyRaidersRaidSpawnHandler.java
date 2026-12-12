@@ -2,7 +2,7 @@ package net.flameslight.skyraiders.handlers;
 
 import net.flameslight.skyraiders.PillagerAircraftFactory;
 import net.flameslight.skyraiders.config.CommonConfig;
-import net.flameslight.skyraiders.mobs.ai.IllagerPilotAI;
+import net.flameslight.skyraiders.mobs.ai.PilotAI;
 import net.flameslight.skyraiders.types.RaidPlanes;
 import net.flameslight.skyraiders.types.SkyRidersSpawningTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -164,8 +164,8 @@ public final class SkyRaidersRaidSpawnHandler {
             /* The side vector is the distanceBehindSpawnPosition vector turned 90 degrees. */
             double x = rowX - backZ * offset;
             double z = rowZ + backX * offset;
-            double y = IllagerPilotAI.getHeightAboveSurfaceAt(level, x, z, spawnPosition.y,
-                    IllagerPilotAI.PLANES_SPAWN_HEIGHT);
+            double y = PilotAI.getHeightAboveSurfaceAt(level, x, z, spawnPosition.y,
+                    PilotAI.PLANES_SPAWN_HEIGHT);
 
             PillagerAircraftFactory.spawnGroup(level, type, x, y, z, yaw, null, raid, wave);
         }

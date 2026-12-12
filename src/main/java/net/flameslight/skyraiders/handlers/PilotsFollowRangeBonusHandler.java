@@ -43,7 +43,7 @@ public final class PilotsFollowRangeBonusHandler {
         if (!event.isMounting())
             return;
 
-        double bonus = CommonConfig.pilotsFollowRangeBonus(ImmersiveAircraftAccessor.typeOf(vehicle));
+        double bonus = CommonConfig.getPilotsFollowRangeBonus(ImmersiveAircraftAccessor.typeOf(vehicle));
 
         if (bonus > 0)
             followRange.addTransientModifier(new AttributeModifier(FOLLOW_RANGE_BONUS_ID, "SkyRiderFollowRange",

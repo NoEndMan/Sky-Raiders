@@ -34,10 +34,17 @@ public final class PilotState {
     private final Matrix4f drawnTransform = new Matrix4f();
     private int drawnTransformTick = Integer.MIN_VALUE;
 
-    /** Ticks until the cannon may fire again. */
-    public int fireCooldown;
-    /** Cannon shots left in the current burst. */
-    public int burstLeft;
+    /** Bullets left in the cannon's magazine. */
+    public int cannonBulletsCount;
+    /** Ticks until the cannon's next shot. */
+    public int cannonShotCooldownTicks;
+    /** Ticks until the cannon's reload ends, 0 when it is not reloading. */
+    public int cannonReloadCooldownTicks;
+    /* Total ticks of the current reload, shorter than a full one when only some bullets are missing. */
+    private int cannonReloadTotalTicks;
+    /* Set from the config once per pilot (resetCannon): the magazine size, and the ticks an empty one takes to reload. */
+    private int cannonMaxBullets;
+    private int cannonFullReloadTicks;
     /** Ticks until the bomb bay may start a new attack. */
     public int bombCooldown;
     /** Bomb bay volleys left in the current attack. */
@@ -46,7 +53,7 @@ public final class PilotState {
     public int bombVolleyDelay;
     /**
      * Entity id of the pilot the state belongs to, Integer.MIN_VALUE when it has no pilot. A different pilot resets the
-     * burst and the targeting state.
+     * cannon's magazine and the targeting state.
      */
     public int lastPilotId = Integer.MIN_VALUE;
     /** Whether the anchor was set. */
@@ -98,12 +105,10 @@ public final class PilotState {
     public LivingEntity closestTarget;
     /** Ticks until the next closestTarget search. 0, so the first search runs on the pilot's first tick. */
     public int closestSearchCooldown;
-    /** Ticks until the next open fire range check of the targets in use. */
+    /** Ticks until the next open fire range check of the cannon target in use (attackerTarget or closestTarget). */
     public int openFireRangeCheckCooldown;
     /** Whether the attack target in use (attackerTarget or closestTarget) was in open fire range at its last check. */
     public boolean attackTargetInOpenFireRange;
-    /** Whether the followTarget was in open fire range at its last check. The cannon prefers it to closestTarget. */
-    public boolean followTargetInOpenFireRange;
 
     /**
      * Records the vehicle's pose of this tick. Starts the history over when the previous tick was not recorded, so
@@ -177,17 +182,76 @@ public final class PilotState {
      * Clears the targeting state a new pilot must not inherit, and drops the entity references so they do not keep
      * removed entities around. Called when the pilot changes or leaves. The isAlive and range check cooldowns are not
      * reset: the isAlive ones are set whenever their target is set, and the range one is set to 0 whenever a new
-     * followTarget or attackerTarget is set.
+     * attackerTarget is set.
      */
     public void resetTargeting() {
         this.followTargetCandidate = null;
         this.attackerTarget = null;
         this.closestTarget = null;
         this.attackTargetInOpenFireRange = false;
-        this.followTargetInOpenFireRange = false;
         this.attackerSwitchCooldown = 0;
         this.followSwitchCooldown = 0;
         this.closestSearchCooldown = 0;
+    }
+
+    /**
+     * Gives a new pilot a full magazine, ready to fire.
+     *
+     * @param maxBullets      the magazine size, at least 1
+     * @param fullReloadTicks the ticks an empty magazine takes to reload, at least 1
+     */
+    public void resetCannon(int maxBullets, int fullReloadTicks) {
+        this.cannonMaxBullets = maxBullets;
+        this.cannonFullReloadTicks = fullReloadTicks;
+        this.cannonBulletsCount = maxBullets;
+        this.cannonShotCooldownTicks = 0;
+        this.cannonReloadCooldownTicks = 0;
+    }
+
+    /** Counts the shot and reload cooldowns down by one tick. A reload that ends fills the magazine. */
+    public void tickCannonCooldowns() {
+        if (this.cannonShotCooldownTicks > 0)
+            this.cannonShotCooldownTicks--;
+        if (this.cannonReloadCooldownTicks > 0 && --this.cannonReloadCooldownTicks == 0)
+            this.cannonBulletsCount = this.cannonMaxBullets;
+    }
+
+    /**
+     * Tells whether the cannon may fire: it is not reloading, has a bullet left and its shot cooldown is over.
+     *
+     * @return true when it may fire
+     */
+    public boolean isCannonReady() {
+        return this.cannonShotCooldownTicks == 0 && this.cannonReloadCooldownTicks == 0 && this.cannonBulletsCount > 0;
+    }
+
+    /**
+     * Starts a reload when bullets are missing and none is running. It takes the full reload time multiplied by the
+     * share of missing bullets, rounded up, so an empty magazine takes all of it.
+     */
+    public void startCannonReload() {
+        int missing = this.cannonMaxBullets - this.cannonBulletsCount;
+
+        if (missing == 0 || this.cannonReloadCooldownTicks > 0)
+            return;
+
+        this.cannonReloadTotalTicks = (this.cannonFullReloadTicks * missing + this.cannonMaxBullets - 1) / this.cannonMaxBullets;
+        this.cannonReloadCooldownTicks = this.cannonReloadTotalTicks;
+    }
+
+    /**
+     * Returns the bullets the magazine would hold if the running reload stopped now: the ones left, plus the missing
+     * ones multiplied by the share of the reload time that passed, rounded down.
+     *
+     * @return the bullets, or 0 when the reload must go on: less than half of its time passed, or nothing to fire yet
+     */
+    public int getBulletsIfReloadStopped() {
+        int passedTicks = this.cannonReloadTotalTicks - this.cannonReloadCooldownTicks;
+
+        return passedTicks * 2 < this.cannonReloadTotalTicks
+                ? 0
+                : this.cannonBulletsCount
+                        + (this.cannonMaxBullets - this.cannonBulletsCount) * passedTicks / this.cannonReloadTotalTicks;
     }
 
     /**

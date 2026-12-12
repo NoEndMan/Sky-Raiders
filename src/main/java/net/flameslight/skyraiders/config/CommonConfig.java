@@ -34,6 +34,10 @@ public class CommonConfig {
     public static final ForgeConfigSpec.IntValue OUTPOST_PLANES_MAX;
     /** Biplane: the cannon only fires at targets closer than this. */
     public static final ForgeConfigSpec.DoubleValue BIPLANE_CANNON_OPEN_FIRE_RANGE;
+    /** Biplane: bullets the cannon fires before it must reload. */
+    public static final ForgeConfigSpec.IntValue BIPLANE_CANNON_MAX_BULLETS;
+    /** Biplane: ticks an empty cannon takes to reload. */
+    public static final ForgeConfigSpec.IntValue BIPLANE_CANNON_RELOAD_TIME_IN_TICKS;
     /** Biplane: added to the follow range of an illager riding it. */
     public static final ForgeConfigSpec.DoubleValue BIPLANE_PILOTS_FOLLOW_RANGE_BONUS;
 
@@ -41,6 +45,10 @@ public class CommonConfig {
     public static final ForgeConfigSpec.DoubleValue GYRODYNE_REPLACE_CHANCE;
     /** Gyrodyne: the cannon only fires at targets closer than this. */
     public static final ForgeConfigSpec.DoubleValue GYRODYNE_CANNON_OPEN_FIRE_RANGE;
+    /** Gyrodyne: bullets the cannon fires before it must reload. */
+    public static final ForgeConfigSpec.IntValue GYRODYNE_CANNON_MAX_BULLETS;
+    /** Gyrodyne: ticks an empty cannon takes to reload. */
+    public static final ForgeConfigSpec.IntValue GYRODYNE_CANNON_RELOAD_TIME_IN_TICKS;
     /** Gyrodyne: added to the follow range of an illager riding it. */
     public static final ForgeConfigSpec.DoubleValue GYRODYNE_PILOTS_FOLLOW_RANGE_BONUS;
 
@@ -50,6 +58,10 @@ public class CommonConfig {
     public static final ForgeConfigSpec.IntValue RAID_BAMBOO_HOPPERS_MAX;
     /** Bamboo Hopper: the cannon only fires at targets closer than this. */
     public static final ForgeConfigSpec.DoubleValue BAMBOO_HOPPER_CANNON_OPEN_FIRE_RANGE;
+    /** Bamboo Hopper: bullets the cannon fires before it must reload. */
+    public static final ForgeConfigSpec.IntValue BAMBOO_HOPPER_CANNON_MAX_BULLETS;
+    /** Bamboo Hopper: ticks an empty cannon takes to reload. */
+    public static final ForgeConfigSpec.IntValue BAMBOO_HOPPER_CANNON_RELOAD_TIME_IN_TICKS;
     /** Bamboo Hopper: added to the follow range of an illager riding it. */
     public static final ForgeConfigSpec.DoubleValue BAMBOO_HOPPER_PILOTS_FOLLOW_RANGE_BONUS;
 
@@ -104,6 +116,8 @@ public class CommonConfig {
                 .comment("Gyrodyne sky raider would only fire the rotary cannon at a target closer than this many blocks.",
                         "Default value: 16.")
                 .defineInRange("cannonOpenFireRange", 16.0, 1.0, 128.0);
+        GYRODYNE_CANNON_MAX_BULLETS = defineCannonMaxBullets(builder, 8);
+        GYRODYNE_CANNON_RELOAD_TIME_IN_TICKS = defineCannonReloadTime(builder);
         GYRODYNE_PILOTS_FOLLOW_RANGE_BONUS = builder
                 .comment("Added to the follow range of an illager while it rides Gyrodyne. The vanilla follow",
                         "range is 32 for pillagers and 12 for vindicators.",
@@ -140,6 +154,8 @@ public class CommonConfig {
                 .comment("Biplanes sky raiders only fires the rotary cannon at a target closer than this many blocks.",
                         "Default value: 34.")
                 .defineInRange("cannonOpenFireRange", 34.0, 1.0, 128.0);
+        BIPLANE_CANNON_MAX_BULLETS = defineCannonMaxBullets(builder, 12);
+        BIPLANE_CANNON_RELOAD_TIME_IN_TICKS = defineCannonReloadTime(builder);
         BIPLANE_PILOTS_FOLLOW_RANGE_BONUS = builder
                 .comment("Added to the follow range of an illager while it rides a Biplane. The vanilla follow",
                         "range is 32 for pillagers and 12 for vindicators.",
@@ -166,6 +182,8 @@ public class CommonConfig {
                 .comment("The rotary cannon only fires at a target closer than this many blocks.",
                         "Default value: 38.")
                 .defineInRange("cannonOpenFireRange", 38.0, 1.0, 128.0);
+        BAMBOO_HOPPER_CANNON_MAX_BULLETS = defineCannonMaxBullets(builder, 16);
+        BAMBOO_HOPPER_CANNON_RELOAD_TIME_IN_TICKS = defineCannonReloadTime(builder);
         BAMBOO_HOPPER_PILOTS_FOLLOW_RANGE_BONUS = builder
                 .comment("Added to the follow range of an illager while it rides this vehicle. The vanilla follow",
                         "range is 32 for pillagers and 12 for vindicators.",
@@ -198,22 +216,29 @@ public class CommonConfig {
         SPEC = builder.build();
     }
 
-    /**
-     * Reads isDebugMod. Returns the default until the config has loaded.
-     *
-     * @return the option's value
-     */
+    private static ForgeConfigSpec.IntValue defineCannonMaxBullets(ForgeConfigSpec.Builder builder, int defaultBullets) {
+        return builder
+                .comment("How many bullets the rotary cannon fires before it must reload. Changes of this option applies",
+                        "from the next pillager/vindicator that takes over a supported Immersive Aircraft vehicle.",
+                        "Default value: " + defaultBullets + ".")
+                .defineInRange("cannonMaxBullets", defaultBullets, 1, 256);
+    }
+
+    private static ForgeConfigSpec.IntValue defineCannonReloadTime(ForgeConfigSpec.Builder builder) {
+        return builder
+                .comment("How long an empty rotary cannon takes to reload, in ticks (20 ticks are 1 second).",
+                        "Sky raiders reloads while no target is in cannonOpenFireRange, and each reload time is relative",
+                        "to how much bullets the sky raider is missing. Changes of this option applies from the next",
+                        "pilot that takes over a vehicle.",
+                        "Default value: 40.")
+                .defineInRange("cannonReloadTimeInTicks", 40, 1, 1200);
+    }
+
     public static boolean isDebugMod() {
         return SPEC.isLoaded() ? DEBUG_MOD.get() : DEFAULT_DEBUG_MOD;
     }
 
-    /**
-     * Returns the cannon open fire range of a variation.
-     *
-     * @param type the Sky Rider variation
-     * @return the range in blocks
-     */
-    public static double cannonOpenFireRange(SkyRidersSpawningTypes type) {
+    public static double getCannonOpenFireRange(SkyRidersSpawningTypes type) {
         return switch (type) {
             case BIPLANE -> BIPLANE_CANNON_OPEN_FIRE_RANGE.get();
             case GYRODYNE -> GYRODYNE_CANNON_OPEN_FIRE_RANGE.get();
@@ -221,13 +246,23 @@ public class CommonConfig {
         };
     }
 
-    /**
-     * Returns the pilots follow range bonus of a variation.
-     *
-     * @param type the Sky Rider variation
-     * @return the bonus in blocks
-     */
-    public static double pilotsFollowRangeBonus(SkyRidersSpawningTypes type) {
+    public static int getCannonMaxBullets(SkyRidersSpawningTypes type) {
+        return switch (type) {
+            case BIPLANE -> BIPLANE_CANNON_MAX_BULLETS.get();
+            case GYRODYNE -> GYRODYNE_CANNON_MAX_BULLETS.get();
+            case BAMBOO_HOPPER -> BAMBOO_HOPPER_CANNON_MAX_BULLETS.get();
+        };
+    }
+
+    public static int getCannonReloadTimeInTicks(SkyRidersSpawningTypes type) {
+        return switch (type) {
+            case BIPLANE -> BIPLANE_CANNON_RELOAD_TIME_IN_TICKS.get();
+            case GYRODYNE -> GYRODYNE_CANNON_RELOAD_TIME_IN_TICKS.get();
+            case BAMBOO_HOPPER -> BAMBOO_HOPPER_CANNON_RELOAD_TIME_IN_TICKS.get();
+        };
+    }
+
+    public static double getPilotsFollowRangeBonus(SkyRidersSpawningTypes type) {
         return switch (type) {
             case BIPLANE -> BIPLANE_PILOTS_FOLLOW_RANGE_BONUS.get();
             case GYRODYNE -> GYRODYNE_PILOTS_FOLLOW_RANGE_BONUS.get();

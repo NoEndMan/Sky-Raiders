@@ -2,7 +2,7 @@ package net.flameslight.skyraiders.handlers;
 
 import net.flameslight.skyraiders.PillagerAircraftFactory;
 import net.flameslight.skyraiders.config.CommonConfig;
-import net.flameslight.skyraiders.mobs.ai.IllagerPilotAI;
+import net.flameslight.skyraiders.mobs.ai.PilotAI;
 import net.flameslight.skyraiders.types.SkyRidersSpawningTypes;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
@@ -136,8 +136,8 @@ public final class SkyRaidersOutpostSpawnHandler {
             float angle = start + Mth.TWO_PI * i / count;
             double x = centerX + Mth.cos(angle) * SPAWN_RADIUS;
             double z = centerZ + Mth.sin(angle) * SPAWN_RADIUS;
-            double y = IllagerPilotAI.getHeightAboveSurfaceAt(level, x, z, box.minY(),
-                    IllagerPilotAI.PLANES_SPAWN_HEIGHT);
+            double y = PilotAI.getHeightAboveSurfaceAt(level, x, z, box.minY(),
+                    PilotAI.PLANES_SPAWN_HEIGHT);
             float yaw = Mth.wrapDegrees(angle * Mth.RAD_TO_DEG);
 
             PillagerAircraftFactory.spawnGroup(level, SkyRidersSpawningTypes.BIPLANE, x, y, z,

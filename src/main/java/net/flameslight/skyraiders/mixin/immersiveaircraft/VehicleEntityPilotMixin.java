@@ -2,7 +2,7 @@ package net.flameslight.skyraiders.mixin.immersiveaircraft;
 
 import immersive_aircraft.entity.VehicleEntity;
 import net.flameslight.skyraiders.ImmersiveAircraftAccessor;
-import net.flameslight.skyraiders.mobs.ai.IllagerPilotAI;
+import net.flameslight.skyraiders.mobs.ai.PilotAI;
 import net.flameslight.skyraiders.types.PilotState;
 import net.flameslight.skyraiders.types.PilotStateHolder;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -136,7 +136,7 @@ public abstract class VehicleEntityPilotMixin implements PilotStateHolder {
 
         if (self.getControllingPassenger() instanceof AbstractIllager pilot
                 && ImmersiveAircraftAccessor.isFlownByThisMod(self, pilot))
-            IllagerPilotAI.tick(self, pilot);
+            PilotAI.tick(self, pilot);
         else if (state != null && state.lastPilotId != Integer.MIN_VALUE) {
             skyraiders$setCannonTarget(NO_CANNON_TARGET);
             state.resetTargeting();
@@ -145,7 +145,7 @@ public abstract class VehicleEntityPilotMixin implements PilotStateHolder {
     }
 
     /**
-     * Passes whoever damaged the vehicle to the pilot AI (IllagerPilotAI.offerAttacker), while a sky raider flies it.
+     * Passes whoever damaged the vehicle to the pilot AI (PilotAI.offerAttacker), while a sky raider flies it.
      * Checks run cheapest first: the damage was applied, the damage came from a living entity (the vehicle's own cannon
      * bullets are owned by the vehicle, so they stop here), the server side, then the pilot.
      *
@@ -163,6 +163,6 @@ public abstract class VehicleEntityPilotMixin implements PilotStateHolder {
         if (!self.level().isClientSide
                 && self.getControllingPassenger() instanceof AbstractIllager pilot
                 && ImmersiveAircraftAccessor.isFlownByThisMod(self, pilot))
-            IllagerPilotAI.offerAttacker(pilot, attacker, skyraiders$pilotState());
+            PilotAI.offerAttacker(pilot, attacker, skyraiders$pilotState());
     }
 }
